@@ -346,6 +346,44 @@ function periodFor(ds){
   for(var i=0;i<ps.length;i++){ var p=ps[i]; if(ds>=p.start && (!p.end || ds<=p.end)) return p; }
   return null;
 }
+/* 一天算不算「有出血」：在经期内，或这天记了量（二者必须一致，记了量就必然有出血） */
+function isBleedingDay(ds){
+  var per=periodFor(ds);
+  if(per && (!!per.end || ds<=todayStr())) return true;
+  var r=S.days[ds];
+  return !!(r && r.flow!=null);
+}
+/* 把某天记为有出血：并入/延长/新建经期。返回 false = 是进行中经期的未来日子，还不能记 */
+function markBleeding(ds){
+  var per=periodFor(ds);
+  if(per) return !!per.end || ds<=todayStr();
+  var prevD=fmt(addD(parseD(ds),-1)), nextD=fmt(addD(parseD(ds),1));
+  var prevP=null, nextP=null;
+  S.periods.forEach(function(p){ if(p.end===prevD) prevP=p; if(p.start===nextD) nextP=p; });
+  if(prevP && nextP && prevP!==nextP){ prevP.end=nextP.end; S.periods=S.periods.filter(function(x){ return x!==nextP; }); }
+  else if(prevP){ prevP.end=ds; }
+  else if(nextP){ nextP.start=ds; }
+  else { S.periods.push({start:ds, end:null}); }
+  return true;
+}
+/* 自愈旧数据：有量记录却不在任何经期内的日子，并入相邻经期（没有相邻的就自成一天） */
+function normalizePeriods(){
+  var changed=false;
+  var flowDays=Object.keys(S.days).filter(function(k){ return S.days[k] && S.days[k].flow!=null; }).sort();
+  flowDays.forEach(function(ds){
+    if(periodFor(ds)) return;
+    var prevD=fmt(addD(parseD(ds),-1)), nextD=fmt(addD(parseD(ds),1));
+    var prevP=null, nextP=null;
+    S.periods.forEach(function(p){ if(p.end===prevD) prevP=p; if(p.start===nextD) nextP=p; });
+    if(prevP && nextP && prevP!==nextP){ prevP.end=nextP.end; S.periods=S.periods.filter(function(x){ return x!==nextP; }); }
+    else if(prevP){ prevP.end=ds; }
+    else if(nextP){ nextP.start=ds; }
+    else { S.periods.push({start:ds, end:ds}); }
+    changed=true;
+  });
+  if(changed) save();
+}
+normalizePeriods();
 
 /* ============ 周期计算 ============ */
 function sortedPeriods(){ return S.periods.slice().sort(function(a,b){ return a.start<b.start?-1:1; }); }
@@ -658,7 +696,7 @@ function renderSheet(){
   var h='';
   /* 一张大卡：珊瑚红横幅「经期」+ 有出血/未出血 + 月经量四档 + 痛经 + 症状 + 心情 + 备注（苹果健康式单选行） */
   var per0=periodFor(ds);
-  var bleeding0=!!per0 && (!!per0.end || ds<=todayStr());
+  var bleeding0=isBleedingDay(ds);
   h+='<div class="radio-card"><div class="radio-head">经期</div>'
     +'<button type="button" class="radio-row'+(bleeding0?' on':'')+'" id="sh-bleed-yes">有出血<span class="radio"></span></button>'
     +'<button type="button" class="radio-row'+(bleeding0?'':' on')+'" id="sh-bleed-no">未出血<span class="radio"></span></button>'
@@ -694,7 +732,14 @@ function renderSheet(){
   }
   $('#sheet-body').innerHTML=h;
   /* 绑定 */
-  bindTiles('flow', rec.flow, function(v){ rec.flow=v; });
+  /* 选量 = 这天有出血：必须同时把这天并入经期；再点一次已选的那档 = 只清量 */
+  var flowEls=document.querySelectorAll('[data-flow]');
+  for(var fi=0;fi<flowEls.length;fi++) flowEls[fi].addEventListener('click', function(){
+    var v=parseInt(this.getAttribute('data-flow'),10);
+    if(rec.flow===v){ rec.flow=null; save(); renderSheet(); return; }
+    if(!markBleeding(ds)){ toast('未来的日子，到了那天再记'); return; }
+    rec.flow=v; save(); renderAll(); renderSheet();
+  });
   bindTiles('pain', rec.pain, function(v){ rec.pain=v; });
   bindTiles('mood', rec.mood, function(v){ rec.mood=v; });
   var syms=document.querySelectorAll('[data-sym]');
@@ -704,30 +749,21 @@ function renderSheet(){
     save(); renderSheet();
   });
   $('#sh-note').addEventListener('change', function(){ rec.note=this.value; save(); });
-  function curBleeding(){ var per=periodFor(ds); return { per:per, bleeding:!!per && (!!per.end || ds<=todayStr()) }; }
   var by=$('#sh-bleed-yes'); if(by) by.addEventListener('click', function(){
-    var cb=curBleeding();
-    if(cb.bleeding){ toast('这天已经记了出血'); return; }
-    if(cb.per && !cb.per.end){ toast('未来的日子，到了那天再记'); return; }
-    var prevD=fmt(addD(parseD(ds),-1)), nextD=fmt(addD(parseD(ds),1));
-    var prevP=null, nextP=null;
-    S.periods.forEach(function(p){ if(p.end===prevD) prevP=p; if(p.start===nextD) nextP=p; });
-    if(prevP && nextP && prevP!==nextP){ prevP.end=nextP.end; S.periods=S.periods.filter(function(x){ return x!==nextP; }); }
-    else if(prevP){ prevP.end=ds; }
-    else if(nextP){ nextP.start=ds; }
-    else { S.periods.push({start:ds,end:null}); }
+    if(isBleedingDay(ds)){ toast('这天已经记了出血'); return; }
+    if(!markBleeding(ds)){ toast('未来的日子，到了那天再记'); return; }
     save(); renderAll(); renderSheet(); toast('已记这天有出血');
   });
   var bn=$('#sh-bleed-no'); if(bn) bn.addEventListener('click', function(){
-    var cb=curBleeding();
-    if(!cb.bleeding){
+    var per=periodFor(ds);
+    var inPer=!!per && (!!per.end || ds<=todayStr());
+    if(!inPer){
       if(rec.flow!=null){ rec.flow=null; save(); renderSheet(); toast('已去掉这天的量'); }
       else toast('这天本来就不在经期里');
       return;
     }
-    var per=cb.per;
     if(per.start===ds && per.end===ds){ S.periods=S.periods.filter(function(x){ return x!==per; }); }
-    else if(per.start===ds){ per.start=fmt(addD(parseD(ds),1)); if(per.end && per.start>per.end) S.periods=S.periods.filter(function(x){ return x!==per; }); }
+    else if(per.start===ds){ per.start=fmt(addD(parseD(ds),1)); if((per.end && per.start>per.end) || (!per.end && per.start>todayStr())) S.periods=S.periods.filter(function(x){ return x!==per; }); }
     else { per.end=fmt(addD(parseD(ds),-1)); }
     rec.flow=null; save(); renderAll(); renderSheet(); toast('已把这天从经期里去掉');
   });
