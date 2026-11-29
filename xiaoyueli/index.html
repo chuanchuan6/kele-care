@@ -170,6 +170,8 @@ input[type="number"].field{ max-width:170px; }
 .period-bigbtn{ width:100%; border:none; border-radius:16px; background:var(--bigbtn-bg); color:var(--bigbtn-ink); display:flex; align-items:center; justify-content:space-between; padding:19px 20px; font-size:17px; font-weight:600; min-height:60px; }
 .period-bigbtn:active{ transform:scale(.99); }
 .period-bigbtn .plus{ color:var(--dotred); font-size:27px; font-weight:700; line-height:1; }
+.collapse-head{ width:100%; border:none; background:transparent; color:var(--ink); display:flex; align-items:center; justify-content:space-between; padding:2px 0; font-size:16px; font-weight:700; min-height:44px; text-align:left; }
+.collapse-head .chev{ color:var(--ink3); font-size:18px; font-weight:400; }
 .cal-linkrow{ width:100%; border:none; border-radius:16px; background:var(--card); color:var(--ink); display:flex; align-items:center; justify-content:space-between; padding:17px 20px; font-size:16px; font-weight:600; margin-top:10px; box-shadow:var(--shadow); min-height:56px; }
 .cal-linkrow .chev{ color:var(--ink3); font-size:18px; }
 .fact{ padding:13px 0; border-top:1px solid var(--line); }
@@ -244,27 +246,29 @@ input[type="number"].field{ max-width:170px; }
     <div class="sec-title">记录</div>
     <div id="cal-bleed"></div>
     <button type="button" class="period-bigbtn" id="cal-add"><span>经期</span><span class="plus">+</span></button>
-    <button type="button" class="cal-linkrow" id="cal-toggle"><span>经期日历</span><span class="chev" id="cal-toggle-chev">›</span></button>
-    <div class="card" id="cal-month-card" style="display:none">
-      <div class="cal-head">
-        <button class="nav-btn" id="cal-prev" aria-label="上个月">‹</button>
-        <div class="m" id="cal-title"></div>
-        <button class="nav-btn auto" id="cal-today">本月</button>
-        <button class="nav-btn" id="cal-next" aria-label="下个月">›</button>
-      </div>
-      <div class="cal-grid" id="cal-wd"></div>
-      <div class="cal-grid" id="cal-grid" style="margin-top:2px"></div>
-      <div class="legend">
-        <span><i style="background:#FF2D55"></i>经期（颜色越深量越大）</span>
-        <span><i style="background:#fff;border:1.6px dashed #FF8FA3"></i>预测经期</span>
-      </div>
-    </div>
     <div id="sum-body"></div>
   </section>
 
   <!-- ===== 统计 ===== -->
   <section class="view" id="view-stats">
     <div class="page-head"><h1>统计</h1><div class="date-line">攒的周期越多，预测越准</div></div>
+    <div class="card" id="cal-month-card">
+      <button type="button" class="collapse-head" id="stats-cal-toggle" aria-expanded="false"><span>经期日历</span><span class="chev" id="stats-cal-chev">›</span></button>
+      <div id="cal-month-body" style="display:none">
+        <div class="cal-head">
+          <button class="nav-btn" id="cal-prev" aria-label="上个月">‹</button>
+          <div class="m" id="cal-title"></div>
+          <button class="nav-btn auto" id="cal-today">本月</button>
+          <button class="nav-btn" id="cal-next" aria-label="下个月">›</button>
+        </div>
+        <div class="cal-grid" id="cal-wd"></div>
+        <div class="cal-grid" id="cal-grid" style="margin-top:2px"></div>
+        <div class="legend">
+          <span><i style="background:#FF2D55"></i>经期（颜色越深量越大）</span>
+          <span><i style="background:#fff;border:1.6px dashed #FF8FA3"></i>预测经期</span>
+        </div>
+      </div>
+    </div>
     <div id="stats-body"></div>
     <div class="card">
       <div class="cat" style="color:var(--ink2)"><span class="dot" style="background:var(--ink3)"></span>数据</div>
@@ -554,9 +558,10 @@ function bindSummary(c){
   var td=$('#sum-today'); if(td) td.addEventListener('click', function(){ openSheet(todayStr()); });
   var fl=$('#sum-flow'); if(fl) fl.addEventListener('click', function(){ openSheet(todayStr()); });
   var pk=$('#sum-pick'); if(pk) pk.addEventListener('click', function(){
+    switchTab('stats');
+    setStatsCal(true);
     var card=$('#cal-month-card');
-    if(card.style.display==='none'){ card.style.display='block'; $('#cal-toggle-chev').textContent='⌄'; renderCalendar(); }
-    card.scrollIntoView({behavior:'smooth', block:'start'});
+    if(card) card.scrollIntoView({behavior:'smooth', block:'start'});
   });
 }
 function startPeriod(ds){
@@ -875,11 +880,15 @@ function switchTab(name){
 }
 document.querySelectorAll('.tab').forEach(function(t){ t.addEventListener('click', function(){ switchTab(t.getAttribute('data-tab')); }); });
 $('#cal-add').addEventListener('click', function(){ openSheet(calSelected); });
-$('#cal-toggle').addEventListener('click', function(){
-  var card=$('#cal-month-card'); var open=card.style.display!=='none';
-  card.style.display=open?'none':'block';
-  $('#cal-toggle-chev').textContent=open?'›':'⌄';
-  if(!open) renderCalendar();
+function setStatsCal(open){
+  var body=$('#cal-month-body'); if(!body) return;
+  body.style.display=open?'block':'none';
+  $('#stats-cal-chev').textContent=open?'⌄':'›';
+  var tg=$('#stats-cal-toggle'); if(tg) tg.setAttribute('aria-expanded', open?'true':'false');
+  if(open) renderCalendar();
+}
+$('#stats-cal-toggle').addEventListener('click', function(){
+  setStatsCal($('#cal-month-body').style.display==='none');
 });
 $('#cal-prev').addEventListener('click', function(){ calCursor.setMonth(calCursor.getMonth()-1); renderCalendar(); });
 $('#cal-next').addEventListener('click', function(){ calCursor.setMonth(calCursor.getMonth()+1); renderCalendar(); });
